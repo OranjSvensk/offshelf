@@ -23,7 +23,7 @@ If a drive is too small, offshelf stops before the backup starts. If a backup is
 You need two things on your PC:
 
 - **Python 3.10 or newer**, from [python.org](https://www.python.org/downloads/).
-- **restic.** In PowerShell, run the line below, then open a new PowerShell window.
+- **restic 0.17.1 or newer.** In PowerShell, run the line below, then open a new PowerShell window. offshelf tells you if your restic is too old, which can happen with the one some Linux systems install.
 
 ```powershell
 winget install --exact --id restic.restic

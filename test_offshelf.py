@@ -33,6 +33,21 @@ class ReleaseTest(unittest.TestCase):
         changelog = Path(__file__).with_name("CHANGELOG.md").read_text(encoding="utf-8")
         self.assertIn(f"## {offshelf.VERSION}", changelog)
 
+    def restic_says(self, answer):
+        """Pretend that the installed restic gives this answer to "restic version"."""
+        return mock.patch.object(offshelf.subprocess, "run", return_value=mock.Mock(stdout=answer))
+
+    def test_a_restic_that_is_too_old_is_refused_before_the_password(self):
+        for answer in ("restic 0.9.6 compiled with go1.13", "restic 0.17.0 compiled with go1.22", ""):
+            with self.subTest(answer), self.restic_says(answer), \
+                    mock.patch("sys.argv", ["offshelf.py", "list", "E:"]), \
+                    mock.patch("getpass.getpass", side_effect=AssertionError("asked too soon")), \
+                    self.assertRaisesRegex(offshelf.VaultError, "0.17.1 or newer"):
+                offshelf.main()
+        for answer in ("restic 0.17.1 compiled with go1.23", "restic 1.0.0 compiled with go1.30"):
+            with self.subTest(answer), self.restic_says(answer):
+                offshelf.need_restic()  # no error means it was accepted
+
 
 class VaultTest(unittest.TestCase):
     def setUp(self):

@@ -21,6 +21,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import secrets
 import shutil
 import subprocess
@@ -29,6 +30,7 @@ import tempfile
 from pathlib import Path
 
 VERSION = "0.1.0"
+MIN_RESTIC = (0, 17, 1)  # older ones can't tell us "in use" from "wrong password"
 VAULT_FOLDER = "offshelf-vault"  # the folder we create on each drive
 UNFINISHED = "offshelf-vault-unfinished"  # its name until setup has finished
 SETTINGS = Path.home() / ".offshelf.json"  # remembers drives and folders, never passwords
@@ -48,6 +50,23 @@ class VaultError(Exception):
 def vault_path(drive):
     """Where the vault lives on a drive, for example E:\\offshelf-vault."""
     return Path(drive).resolve() / VAULT_FOLDER
+
+
+def need_restic():
+    """Stop early if restic is missing or too old to work with offshelf."""
+    if not shutil.which("restic"):
+        raise VaultError("restic isn't installed. See 'Before you start' in the README.")
+    # It answers with a line such as "restic 0.19.1 compiled with go1.26.4 on windows/amd64".
+    answer = subprocess.run(["restic", "version"], stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, text=True, encoding="utf-8").stdout
+    found = re.match(r"restic (\d+)\.(\d+)\.(\d+)", answer)
+    # Compare as numbers, because as text "0.9.0" would look newer than "0.17.1".
+    if not found or tuple(map(int, found.groups())) < MIN_RESTIC:
+        needed = ".".join(map(str, MIN_RESTIC))
+        raise VaultError(
+            f"offshelf needs restic {needed} or newer. Yours says: {answer.strip() or 'nothing'}\n"
+            "On Windows, update it with:  winget upgrade --exact --id restic.restic"
+        )
 
 
 def run_restic(vault, password, *args, from_password=None, ok_codes=(0,), quiet=False):
@@ -507,8 +526,7 @@ def main():
     p.add_argument("--backup", help="the ID from list (the newest backup if left out)")
 
     args = parser.parse_args()
-    if not shutil.which("restic"):
-        raise VaultError("restic isn't installed. See 'Before you start' in the README.")
+    need_restic()
     if args.command == "setup":
         return run_setup(args)
     if args.command == "backup":
