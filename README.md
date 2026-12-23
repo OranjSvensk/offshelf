@@ -16,6 +16,8 @@ A free program called [restic](https://restic.net) does the encrypting. offshelf
 
 offshelf only reads your folders. It never deletes or changes them, and it never deletes anything online.
 
+If a drive is too small, offshelf stops before the backup starts. If a backup is cut short, run the same command again and it carries on.
+
 ## Before you start
 
 You need two things on your PC:
@@ -66,6 +68,13 @@ python offshelf.py restore C:\offshelf-practice\B C:\offshelf-practice\restored
 
 Look inside `restored`. It rebuilds the full path, so your file is a few folders down.
 
+**6. Practice losing a drive.** Pretend A died: make a new "drive" C and copy everything to it from B. This asks for your daily password, then the recovery key.
+
+```powershell
+mkdir C:\offshelf-practice\C
+python offshelf.py replace C:\offshelf-practice\B C:\offshelf-practice\C
+```
+
 ## Use real drives
 
 Use two separate USB drives, not two partitions on one drive. Swap in your own drive letters below. Files already on the drives stay as they are, because offshelf only adds a folder called `offshelf-vault`.
@@ -75,6 +84,14 @@ python offshelf.py setup E:\ F:\ --sheet C:\Users\Example\recovery-sheet.txt
 python offshelf.py backup E:\ F:\ "C:\Users\Example\Pictures" "C:\Users\Example\Documents"
 ```
 
+After the first backup, offshelf remembers your drives and folders. The next one is just:
+
+```powershell
+python offshelf.py backup
+```
+
+- **What it saves:** the drives and folders you typed last, in a file called `.offshelf.json` in your user folder. It never saves a password or the recovery key.
+- **Changed drive letters:** offshelf checks that these are the same two drives as last time. If Windows gave them new letters, type both drives once, such as `backup G:\ H:\`. You don't need to type the folders again.
 - **Recovery sheet:** print it, keep it away from the drives, then delete the file. Don't save it in a folder that syncs online. If you lose both the sheet and your daily password, your backup can't be opened by anyone.
 - **After each backup:** unplug both drives, and keep one somewhere else. An unplugged drive can't be reached by a virus.
 - **Now and then:** plug one drive in and run `check`. It works best on a freshly plugged-in drive, because Windows can answer from its own memory right after a backup.
@@ -85,6 +102,20 @@ python offshelf.py list E:\
 ```
 
 `list` shows every backup on a drive. `restore` uses the newest one unless you add `--backup` and an ID from the list.
+
+## If a drive dies
+
+Plug in the drive that still works and a new one, then run `replace` with the good drive first. Don't run `setup` again.
+
+```powershell
+python offshelf.py replace F:\ G:\
+```
+
+It tests the good drive, copies every backup to the new one and tests that too. You need both your daily password and the recovery key, so both will open the new drive. If it's cut short, run it again.
+
+## If a backup is cut short
+
+Run the same command again. A power cut or a closed window can leave a lock on the drive, which is restic's "in use" marker. offshelf removes it only when the program that made it is gone. If you still see "in use" and nothing else is running, wait 30 minutes and try again.
 
 ## Get your files out of online accounts
 
@@ -119,10 +150,12 @@ Keep your online copies until you've restored from both drives yourself.
 
 ## What's next
 
-1. Test with real USB drives.
+1. Test with real USB drives, then release 0.1.0.
 2. Add the media library, so movies, music and photos can stream to a phone on home Wi-Fi.
 3. Copy from Dropbox and OneDrive automatically.
 4. Spread big collections across several drives.
+
+See the [changelog](CHANGELOG.md) for what's in each version. To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## License
 
