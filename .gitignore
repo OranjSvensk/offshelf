@@ -221,3 +221,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Recovery keys must never be shared
+*recovery-sheet*
+
+# Agent files
+agents/
+AGENTS.md
+agents.md
