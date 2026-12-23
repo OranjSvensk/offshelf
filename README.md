@@ -2,7 +2,7 @@
 
 Move your online files home: encrypted, tested backups on drives you own, plus a local media library.
 
-**This is an early draft.** The backup part works in tests on Linux. I haven't tested it on Windows or on real USB drives yet, so don't make it the only home for anything you care about. The media library isn't built yet.
+**This is an early draft.** The backup part passes its tests on Windows and Linux, using temporary folders. I haven't tested it on real USB drives yet, so don't make it the only home for anything you care about. The media library isn't built yet.
 
 ## What it does
 
@@ -33,7 +33,7 @@ Download this repo and open PowerShell in its folder.
 
 This uses ordinary folders in place of drives, so nothing of yours is touched.
 
-**1. Run the tests.** They use temporary folders and take a few minutes. The last line should say `OK`.
+**1. Run the tests.** They use temporary folders and take a few minutes. The last line should say `OK`. Some tests damage a pretend backup on purpose, so error messages along the way are normal.
 
 ```powershell
 python test_offshelf.py
@@ -119,7 +119,7 @@ Keep your online copies until you've restored from both drives yourself.
 
 ## What's next
 
-1. Test on Windows with real USB drives.
+1. Test with real USB drives.
 2. Add the media library, so movies, music and photos can stream to a phone on home Wi-Fi.
 3. Copy from Dropbox and OneDrive automatically.
 4. Spread big collections across several drives.
