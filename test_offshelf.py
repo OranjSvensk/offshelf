@@ -4,7 +4,9 @@ Run them with:  python test_offshelf.py
 """
 
 import os
+import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path, PureWindowsPath
 from unittest import mock
@@ -26,11 +28,21 @@ def setUpModule():
     os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
 
 
+class ReleaseTest(unittest.TestCase):
+    def test_the_changelog_covers_this_version(self):
+        changelog = Path(__file__).with_name("CHANGELOG.md").read_text(encoding="utf-8")
+        self.assertIn(f"## {offshelf.VERSION}", changelog)
+
+
 class VaultTest(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
+        # Keep the saved setup in the temporary folder too, not in your home folder.
+        settings = mock.patch.object(offshelf, "SETTINGS", self.root / "settings.json")
+        settings.start()
+        self.addCleanup(settings.stop)
         self.a, self.b = self.root / "drive a", self.root / "drive b"
         self.photos = self.root / "my photos"
         for folder in (self.a, self.b, self.photos / "2020 [trip]"):
@@ -54,6 +66,152 @@ class VaultTest(unittest.TestCase):
             old = f.read(1)
             f.seek(-1, os.SEEK_CUR)
             f.write(bytes([old[0] ^ 0xFF]))
+
+    def contents(self, folder):
+        """Every file's bytes, without the last-changed times."""
+        return {name: data for name, (data, _) in snapshot_of(folder).items()}
+
+    def restic_at_work(self, drive):
+        """Start a real restic that waits for more data, so it keeps its lock."""
+        vault = offshelf.vault_path(drive)
+        process = subprocess.Popen(
+            ["restic", "-r", str(vault), "backup", "--stdin"],
+            env=dict(os.environ, RESTIC_PASSWORD=DAILY),
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+        )
+        give_up = time.monotonic() + 60
+        while not self.locks(drive):
+            self.assertLess(time.monotonic(), give_up, "restic never made its lock")
+            time.sleep(0.05)
+        return process
+
+    def locks(self, drive):
+        return list((offshelf.vault_path(drive) / "locks").iterdir())
+
+    def test_a_killed_run_does_not_block_the_next_one(self):
+        for drive in (self.a, self.b):
+            with self.restic_at_work(drive) as process:
+                process.kill()
+            del process  # Windows remembers a dead program until we let go of it
+            self.assertEqual(len(self.locks(drive)), 1, "nothing was left behind to clean up")
+        offshelf.backup(self.a, self.b, [self.photos], DAILY)
+        self.assertEqual(len(offshelf.backups_on(self.b, DAILY)), 1)
+
+    def test_a_vault_in_use_is_left_alone(self):
+        with self.restic_at_work(self.a) as process:
+            in_use = self.locks(self.a)
+            with self.assertRaisesRegex(offshelf.VaultError, "in use"):
+                offshelf.check(self.a, DAILY)
+            self.assertEqual(self.locks(self.a), in_use)
+            process.communicate(b"the last of the data")
+        self.assertEqual(process.returncode, 0)
+
+    def stop_at(self, step):
+        """Act as if someone pressed Ctrl+C when restic reaches this step."""
+        real = offshelf.run_restic
+
+        def cut_short(vault, password, *args, **options):
+            if args[0] == step:
+                raise KeyboardInterrupt
+            return real(vault, password, *args, **options)
+
+        return mock.patch.object(offshelf, "run_restic", cut_short)
+
+    def test_setup_can_run_again_after_being_cut_short(self):
+        c, d = self.root / "c", self.root / "d"
+        c.mkdir(), d.mkdir()
+        with self.stop_at("key"), self.assertRaises(KeyboardInterrupt):
+            offshelf.setup(c, d, DAILY, "a key from the first try")
+        with self.assertRaisesRegex(offshelf.VaultError, "no vault"):
+            offshelf.check(c, DAILY)
+
+        offshelf.setup(c, d, DAILY, RECOVERY)
+        for drive in (c, d):
+            self.assertEqual([p.name for p in drive.iterdir()], [offshelf.VAULT_FOLDER])
+            self.assertEqual(offshelf.backups_on(drive, RECOVERY), [])
+
+    def test_a_new_drive_takes_the_place_of_a_dead_one(self):
+        offshelf.backup(self.a, self.b, [self.photos], DAILY)
+        (self.photos / "new.txt").write_text("new", encoding="utf-8")
+        offshelf.backup(self.a, self.b, [self.photos], DAILY)
+        self.a.rename(self.root / "drive a is dead")
+        c = self.root / "c"
+        c.mkdir()
+
+        with self.assertRaisesRegex(offshelf.VaultError, "password"):
+            offshelf.replace(self.b, c, DAILY, "a mistyped recovery key")
+        self.assertEqual(list(c.iterdir()), [], "a mistyped key must not reach the new drive")
+
+        with self.free_space(0, 0), self.assertRaisesRegex(offshelf.VaultError, "too small"):
+            offshelf.replace(self.b, c, DAILY, RECOVERY)
+
+        with self.stop_at("copy"), self.assertRaises(KeyboardInterrupt):
+            offshelf.replace(self.b, c, DAILY, RECOVERY)
+        offshelf.replace(self.b, c, DAILY, RECOVERY)  # carries on
+
+        self.assertEqual(len(offshelf.backups_on(c, DAILY)), 2)
+        offshelf.restore(c, self.root / "restored", RECOVERY)
+        self.assertEqual(self.contents(self.photos),
+                         self.contents(self.restored_photos(self.root / "restored")))
+
+        # The saved setup now names the new pair, and that pair works together.
+        self.assertEqual(offshelf.read_settings()["drives"], [str(self.b), str(c)])
+        offshelf.backup(self.b, c, [self.photos], DAILY)
+        self.assertEqual(len(offshelf.backups_on(self.b, DAILY)), 3)
+        self.assertEqual(len(offshelf.backups_on(c, DAILY)), 3)
+
+    def free_space(self, on_a, on_b):
+        """Pretend the drives are two disks with this many bytes free."""
+        def disk_usage(drive):
+            return mock.Mock(free=on_a if Path(drive) == self.a else on_b)
+        return mock.patch.multiple(offshelf, same_disk=lambda *_: False,
+                                   shutil=mock.Mock(disk_usage=disk_usage))
+
+    def test_a_drive_that_is_too_small_stops_the_backup_early(self):
+        plenty, spare = 10 ** 12, offshelf.SPARE_ROOM
+        for space in ((plenty, spare), (spare, plenty)):
+            with self.subTest(space), self.free_space(*space):
+                with self.assertRaisesRegex(offshelf.VaultError, "too small"):
+                    offshelf.backup(self.a, self.b, [self.photos], DAILY)
+                self.assertEqual(offshelf.backups_on(self.a, DAILY), [])
+
+        # The folder is 3 MB. With 1 MB to spare it only fits because it's already saved.
+        offshelf.backup(self.a, self.b, [self.photos], DAILY)
+        with self.free_space(spare + 10 ** 6, spare + 10 ** 6):
+            offshelf.backup(self.a, self.b, [self.photos], DAILY)
+            (self.photos / "new.jpg").write_bytes(os.urandom(2_000_000))
+            with self.assertRaisesRegex(offshelf.VaultError, "too small"):
+                offshelf.backup(self.a, self.b, [self.photos], DAILY)
+        self.assertEqual(len(offshelf.backups_on(self.a, DAILY)), 2)
+
+    def type_command(self, *words, password=DAILY):
+        with mock.patch("sys.argv", ["offshelf.py", *map(str, words)]), \
+                mock.patch("getpass.getpass", return_value=password):
+            offshelf.main()
+
+    def test_the_drives_and_folders_are_remembered(self):
+        with self.assertRaisesRegex(offshelf.VaultError, "Nothing is saved"):
+            self.type_command("backup")
+        self.type_command("backup", self.a, self.b, self.photos)
+        self.type_command("backup")
+        self.assertEqual(len(offshelf.backups_on(self.b, DAILY)), 2)
+        saved = offshelf.SETTINGS.read_text(encoding="utf-8")
+        self.assertNotIn(DAILY, saved)
+        self.assertNotIn(RECOVERY, saved)
+
+        # The same letter now belongs to another vault that has the same password.
+        moved = self.root / "drive a has a new letter"
+        self.a.rename(moved)
+        other = self.root / "other"
+        other.mkdir(), self.a.mkdir()
+        offshelf.setup(self.a, other, DAILY, RECOVERY)
+        with self.assertRaisesRegex(offshelf.VaultError, "aren't the two drives"):
+            self.type_command("backup")
+        self.assertEqual(offshelf.backups_on(self.a, DAILY), [])
+
+        self.type_command("backup", moved, self.b)  # no need to type the folders
+        self.assertEqual(len(offshelf.backups_on(self.b, DAILY)), 3)
+        self.assertEqual(offshelf.read_settings()["drives"], [str(moved), str(self.b)])
 
     def test_second_drive_restores_with_only_the_recovery_key(self):
         before = snapshot_of(self.photos)
