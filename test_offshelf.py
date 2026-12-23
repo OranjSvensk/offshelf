@@ -122,6 +122,28 @@ class VaultTest(unittest.TestCase):
         with mock.patch.object(offshelf, "Path", PureWindowsPath):
             self.assertEqual(offshelf.name_in_vault("C:\\My Photos\\a.jpg"), "/C/My Photos/a.jpg")
 
+    def test_every_command_works_when_typed(self):
+        """Runs the same commands as the README's practice run."""
+        c, d, sheet = self.root / "c", self.root / "d", self.root / "sheet.txt"
+        c.mkdir(), d.mkdir()
+
+        def run(*words, password=DAILY):
+            with mock.patch("sys.argv", ["offshelf.py", *map(str, words)]), \
+                    mock.patch("getpass.getpass", return_value=password), \
+                    mock.patch("builtins.input", side_effect=lambda _: recovery_key()[-5:]):
+                offshelf.main()
+
+        def recovery_key():
+            return sheet.read_text(encoding="utf-8").split("Recovery key:")[1].split()[0]
+
+        run("setup", c, d, "--sheet", sheet)
+        run("backup", c, d, self.photos)
+        run("check", d)
+        run("list", d)
+        run("restore", d, self.root / "typed", password=recovery_key())
+        self.assertEqual(snapshot_of(self.photos).keys(),
+                         snapshot_of(self.restored_photos(self.root / "typed")).keys())
+
     def test_setup_makes_nothing_if_the_key_is_not_typed_back(self):
         c, d = self.root / "c", self.root / "d"
         c.mkdir(), d.mkdir()

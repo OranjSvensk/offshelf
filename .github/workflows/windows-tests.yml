@@ -1,0 +1,35 @@
+# Runs every test on a Windows computer at GitHub each time something is pushed.
+name: Windows tests
+
+on: push
+
+permissions:
+  contents: read  # the tests only need to read this repo
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      # Download one exact restic version and check it wasn't tampered with.
+      - name: Install restic
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA256: da948ad707ed690426473aaba2046cd61f8f90f6f0e7dab6be0d5796531de67d
+        run: |
+          gh release download v0.19.1 --repo restic/restic --pattern restic_0.19.1_windows_amd64.zip --dir $env:RUNNER_TEMP
+          $zip = "$env:RUNNER_TEMP\restic_0.19.1_windows_amd64.zip"
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $env:SHA256) { throw "restic's checksum does not match" }
+          Expand-Archive $zip "$env:RUNNER_TEMP\restic"
+          Rename-Item "$env:RUNNER_TEMP\restic\restic_0.19.1_windows_amd64.exe" restic.exe
+          "$env:RUNNER_TEMP\restic" >> $env:GITHUB_PATH
+
+      - name: Run the tests
+        run: |
+          restic version
+          python test_offshelf.py
