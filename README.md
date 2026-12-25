@@ -126,4 +126,6 @@ Keep your online copies until you've restored from both drives yourself.
 
 ## License
 
-[MIT](LICENSE). restic is a separate program with its own license.
+[Apache License 2.0](LICENSE). Copyright (c) 2026 Ryan Ven. restic is a separate program with its own license.
+
+Releases distributed before this license change retain their original MIT terms. Separately licensed third-party materials retain their own licenses.
