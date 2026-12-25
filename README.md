@@ -1,3 +1,8 @@
+<!--
+Copyright (c) 2026 Ryan Ven
+SPDX-License-Identifier: Apache-2.0
+-->
+
 # offshelf
 
 Move your online files home: encrypted, tested backups on drives you own, plus a local media library.

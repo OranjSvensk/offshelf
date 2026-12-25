@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ryan Ven
+# SPDX-License-Identifier: Apache-2.0
+
 """Tests for offshelf.py. They only use temporary folders, never your own files.
 
 Run them with:  python test_offshelf.py

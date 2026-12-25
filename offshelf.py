@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Ryan Ven
+# SPDX-License-Identifier: Apache-2.0
+
 """offshelf: two tested, encrypted copies of your folders.
 
 Backs up folders to two drives, then proves both can be restored. A program
