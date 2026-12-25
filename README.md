@@ -16,12 +16,14 @@ A free program called [restic](https://restic.net) does the encrypting. offshelf
 
 offshelf only reads your folders. It never deletes or changes them, and it never deletes anything online.
 
+If a drive is too small, offshelf stops before the backup starts. If a backup is cut short, run the same command again and it carries on.
+
 ## Before you start
 
 You need two things on your PC:
 
 - **Python 3.10 or newer**, from [python.org](https://www.python.org/downloads/).
-- **restic.** In PowerShell, run the line below, then open a new PowerShell window.
+- **restic 0.17.1 or newer.** In PowerShell, run the line below, then open a new PowerShell window. offshelf tells you if your restic is too old, which can happen with the one some Linux systems install.
 
 ```powershell
 winget install --exact --id restic.restic
@@ -33,7 +35,7 @@ Download this repo and open PowerShell in its folder.
 
 This uses ordinary folders in place of drives, so nothing of yours is touched.
 
-**1. Run the tests.** They use temporary folders and take a few minutes. The last line should say `OK`. Some tests damage a pretend backup on purpose, so error messages along the way are normal.
+**1. Run the tests.** They use temporary folders and take about 10 minutes. The last line should say `OK`. Some tests damage a pretend backup on purpose, so error messages along the way are normal.
 
 ```powershell
 python test_offshelf.py
@@ -66,6 +68,13 @@ python offshelf.py restore C:\offshelf-practice\B C:\offshelf-practice\restored
 
 Look inside `restored`. It rebuilds the full path, so your file is a few folders down.
 
+**6. Practice losing a drive.** Pretend A died: make a new "drive" C and copy everything to it from B. This asks for your daily password, then the recovery key.
+
+```powershell
+mkdir C:\offshelf-practice\C
+python offshelf.py replace C:\offshelf-practice\B C:\offshelf-practice\C
+```
+
 ## Use real drives
 
 Use two separate USB drives, not two partitions on one drive. Swap in your own drive letters below. Files already on the drives stay as they are, because offshelf only adds a folder called `offshelf-vault`.
@@ -75,6 +84,14 @@ python offshelf.py setup E:\ F:\ --sheet C:\Users\Example\recovery-sheet.txt
 python offshelf.py backup E:\ F:\ "C:\Users\Example\Pictures" "C:\Users\Example\Documents"
 ```
 
+After the first backup, offshelf remembers your drives and folders. The next one is just:
+
+```powershell
+python offshelf.py backup
+```
+
+- **What it saves:** the drives and folders you typed last, in a file called `.offshelf.json` in your user folder. It never saves a password or the recovery key.
+- **Changed drive letters:** offshelf checks that these are the same two drives as last time. If Windows gave them new letters, type both drives once, such as `backup G:\ H:\`. You don't need to type the folders again.
 - **Recovery sheet:** print it, keep it away from the drives, then delete the file. Don't save it in a folder that syncs online. If you lose both the sheet and your daily password, your backup can't be opened by anyone.
 - **After each backup:** unplug both drives, and keep one somewhere else. An unplugged drive can't be reached by a virus.
 - **Now and then:** plug one drive in and run `check`. It works best on a freshly plugged-in drive, because Windows can answer from its own memory right after a backup.
@@ -85,6 +102,20 @@ python offshelf.py list E:\
 ```
 
 `list` shows every backup on a drive. `restore` uses the newest one unless you add `--backup` and an ID from the list.
+
+## If a drive dies
+
+Plug in the drive that still works and a new one, then run `replace` with the good drive first. Don't run `setup` again.
+
+```powershell
+python offshelf.py replace F:\ G:\
+```
+
+It tests the good drive, copies every backup to the new one and tests that too. You need both your daily password and the recovery key, so both will open the new drive. If it's cut short, run it again.
+
+## If a backup is cut short
+
+Run the same command again. A power cut or a closed window can leave a lock on the drive, which is restic's "in use" marker. offshelf removes it only when the program that made it is gone. If you still see "in use" and nothing else is running, wait 30 minutes and try again.
 
 ## Get your files out of online accounts
 
@@ -123,6 +154,8 @@ Keep your online copies until you've restored from both drives yourself.
 2. Add the media library, so movies, music and photos can stream to a phone on home Wi-Fi.
 3. Copy from Dropbox and OneDrive automatically.
 4. Spread big collections across several drives.
+
+See the [changelog](CHANGELOG.md) for what's in each version. To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## License
 
